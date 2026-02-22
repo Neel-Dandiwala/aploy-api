@@ -1,0 +1,4 @@
+
+# In-app LLM assistant (right-side chat)
+OPENAI_API_KEY=sk-your-openai-key
+OPENAI_CHAT_MODEL=gpt-4o-mini

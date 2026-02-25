@@ -30,7 +30,9 @@ function chunkText(text: string, size: number, overlap: number): string[] {
   while (start < text.length) {
     const end = Math.min(start + size, text.length);
     chunks.push(text.slice(start, end).trim());
-    if (end >= text.length) break;
+    if (end >= text.length) {
+      break;
+    }
     start = end - overlap;
   }
   return chunks.filter((c) => c.length > 0);

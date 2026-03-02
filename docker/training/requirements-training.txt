@@ -1,0 +1,9 @@
+torch>=2.0.0
+transformers>=4.35.0
+peft>=0.6.0
+trl>=0.7.0
+accelerate>=0.24.0
+datasets>=2.14.0
+boto3>=1.28.0
+google-cloud-storage>=2.10.0
+requests>=2.31.0

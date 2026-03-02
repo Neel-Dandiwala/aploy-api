@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
-import { getRequestEnvironment, getOrgId, isValidObjectId } from '../lib/env';
-import { Trigger } from '../models/Trigger';
-import { Pipeline } from '../models/Pipeline';
+import { getRequestEnvironment, getOrgId, isValidObjectId } from '../../lib/env';
+import { Trigger } from '../../models/Trigger';
+import { Pipeline } from '../../models/Pipeline';
 
 export async function register(fastify: FastifyInstance): Promise<void> {
   fastify.get('/', async (request, reply) => {
@@ -70,7 +70,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       type: trigger.type,
       status: trigger.status,
       webhook_url: type === 'webhook' ? `${apiBase}/v1/triggers/webhook/${trigger._id}` : null,
-      created_at: (trigger as unknown as { createdAt: Date }).createdAt?.toISOString?.() ?? new Date().toISOString(),
+      created_at: (trigger as unknown as { createdAt: Date }).createdAt?.toISOString?.() || new Date().toISOString(),
     });
   });
 

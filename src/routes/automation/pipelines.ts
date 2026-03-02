@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
-import { getRequestEnvironment, getOrgId, isValidObjectId } from '../lib/env';
-import { Pipeline } from '../models/Pipeline';
-import type { PipelineStep } from '../models/Pipeline';
+import { getRequestEnvironment, getOrgId, isValidObjectId } from '../../lib/env';
+import { Pipeline } from '../../models/Pipeline';
+import type { PipelineStep } from '../../models/Pipeline';
 
 export async function register(fastify: FastifyInstance): Promise<void> {
   fastify.post<{ Body?: { name?: string; description?: string; steps?: PipelineStep[] } }>('/', async (request, reply) => {
@@ -12,8 +12,8 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       return reply.code(201).send({
         id: 'pipe_sandbox',
         name: name || 'Untitled pipeline',
-        description: description ?? '',
-        steps: steps ?? [],
+        description: description || '',
+        steps: steps || [],
         created_at: new Date().toISOString(),
       });
     }
@@ -23,15 +23,15 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     const pipeline = await Pipeline.create({
       orgId,
       name: name || 'Untitled pipeline',
-      description: description ?? '',
-      steps: steps ?? [],
+      description: description || '',
+      steps: steps || [],
     });
     return reply.code(201).send({
       id: String(pipeline._id),
       name: pipeline.name,
       description: pipeline.description,
       steps: pipeline.steps,
-      created_at: (pipeline as unknown as { createdAt: Date }).createdAt?.toISOString?.() ?? new Date().toISOString(),
+      created_at: (pipeline as unknown as { createdAt: Date }).createdAt?.toISOString?.() || new Date().toISOString(),
     });
   });
 
@@ -53,9 +53,9 @@ export async function register(fastify: FastifyInstance): Promise<void> {
         return {
           id: String(doc._id),
           name: doc.name,
-          description: doc.description ?? '',
-          steps: doc.steps ?? [],
-          created_at: doc.createdAt?.toISOString?.() ?? new Date().toISOString(),
+          description: doc.description || '',
+          steps: doc.steps || [],
+          created_at: doc.createdAt?.toISOString?.() || new Date().toISOString(),
         };
       }),
     });
@@ -81,9 +81,9 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     return reply.send({
       id: String(p._id),
       name: p.name,
-      description: p.description ?? '',
-      steps: p.steps ?? [],
-      created_at: p.createdAt?.toISOString?.() ?? new Date().toISOString(),
+      description: p.description || '',
+      steps: p.steps || [],
+      created_at: p.createdAt?.toISOString?.() || new Date().toISOString(),
     });
   });
 
@@ -97,9 +97,9 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     if (env === 'sandbox') {
       return reply.send({
         id,
-        name: body.name ?? 'Pipeline',
-        description: body.description ?? '',
-        steps: body.steps ?? [],
+        name: body.name || 'Pipeline',
+        description: body.description || '',
+        steps: body.steps || [],
         created_at: new Date().toISOString(),
       });
     }
@@ -115,9 +115,9 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     return reply.send({
       id: String(p._id),
       name: p.name,
-      description: p.description ?? '',
-      steps: p.steps ?? [],
-      created_at: p.createdAt?.toISOString?.() ?? new Date().toISOString(),
+      description: p.description || '',
+      steps: p.steps || [],
+      created_at: p.createdAt?.toISOString?.() || new Date().toISOString(),
     });
   });
 

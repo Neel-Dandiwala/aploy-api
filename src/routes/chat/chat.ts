@@ -1,5 +1,7 @@
 import type { FastifyInstance } from 'fastify';
+import axios from 'axios';
 import OpenAI from 'openai';
+import type { CallOwnApiResult, ChatRequestBody, ToolArgs } from './_types';
 
 const API_BASE = process.env.API_URL || 'http://localhost:4000';
 
@@ -111,11 +113,6 @@ If the user's request is vague, ask one short clarifying question (e.g. project 
 
 You can list projects, datasets, and runs when the user asks what they have. Keep replies concise and actionable. Do not mention API keys or .env in the main flow; if they need to configure something technical, point them to Settings or the API Explorer.`;
 
-interface CallOwnApiResult {
-  status: number;
-  data: unknown;
-}
-
 async function callOwnApi(
   method: string,
   path: string,
@@ -123,50 +120,27 @@ async function callOwnApi(
   cookie: string | undefined
 ): Promise<CallOwnApiResult> {
   const url = `${API_BASE}${path}`;
-  const opts: RequestInit = {
-    method,
+  const res = await axios.request({
+    url,
+    method: method as 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     headers: { 'Content-Type': 'application/json', cookie: cookie || '' },
-  };
-  if (body && (method === 'POST' || method === 'PUT')) opts.body = JSON.stringify(body);
-  const res = await fetch(url, opts);
-  const text = await res.text();
+    data: body && (method === 'POST' || method === 'PUT' || method === 'PATCH') ? body : undefined,
+    validateStatus: () => true,
+    transformResponse: [(r) => r],
+  });
   let data: unknown;
   try {
-    data = JSON.parse(text);
+    data = JSON.parse(res.data as string);
   } catch {
-    data = { raw: text };
+    data = { raw: res.data };
   }
-  return { status: res.status, data };
+  return { status: res.status, data } satisfies CallOwnApiResult;
 }
 
 function getOpenAIClient(apiKey?: string): OpenAI {
-  const key = apiKey || process.env.OPENAI_API_KEY;
+  const key = process.env.OPENAI_API_KEY || apiKey;
   if (!key) throw new Error('OpenAI API key required. Set OPENAI_API_KEY in .env or send openai_api_key in the request.');
   return new OpenAI({ apiKey: key });
-}
-
-interface ChatRequestBody {
-  messages?: Array<{ role: string; content: string }>;
-  openai_api_key?: string;
-}
-
-interface ToolArgs {
-  name?: string;
-  description?: string;
-  base_model?: string;
-  objective?: string;
-  source_type?: string;
-  bucket?: string;
-  prefix?: string;
-  schema_ref?: string;
-  project_id?: string;
-  dataset_version_id?: string;
-  epochs?: number;
-  lora_rank?: number;
-  compute_mode?: string;
-  model_version_id?: string;
-  type?: string;
-  region?: string;
 }
 
 export async function register(fastify: FastifyInstance): Promise<void> {
@@ -244,7 +218,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
               {
                 project_id: args.project_id,
                 dataset_version_id: args.dataset_version_id || 'dsv_1',
-                config: { epochs: args.epochs ?? 3, lora_rank: args.lora_rank ?? 16 },
+                config: { epochs: args.epochs || 3, lora_rank: args.lora_rank || 16 },
                 compute: { mode: args.compute_mode || 'auto' },
               },
               cookie
@@ -272,11 +246,11 @@ export async function register(fastify: FastifyInstance): Promise<void> {
           }
 
           apiMessages.push(lastMessage as OpenAI.Chat.Completions.ChatCompletionAssistantMessageParam);
-apiMessages.push({
-          role: 'tool',
-          tool_call_id: (tc as { id: string }).id,
-          content: JSON.stringify(result),
-        });
+          apiMessages.push({
+            role: 'tool',
+            tool_call_id: (tc as { id: string }).id,
+            content: JSON.stringify(result),
+          });
         }
 
         response = await client.chat.completions.create({

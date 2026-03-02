@@ -30,7 +30,6 @@ export async function getOrgIdFromApiKey(request: FastifyRequest): Promise<Types
   if (!doc) {
     return null;
   }
-  const d = doc as { orgId: Types.ObjectId; _id: Types.ObjectId };
-  await ApiKey.updateOne({ _id: d._id }, { $set: { lastUsedAt: new Date() } }).catch(() => {});
-  return d.orgId;
+  await ApiKey.updateOne({ _id: doc._id }, { $set: { lastUsedAt: new Date() } }).catch(() => {});
+  return doc.orgId;
 }

@@ -7,22 +7,15 @@ import { Storage } from '@google-cloud/storage';
 import { KnowledgeBase } from '../models/KnowledgeBase';
 import { OrgCredential } from '../models/OrgCredential';
 import { decryptCredentials } from '../lib/encrypt';
-import { upsertVectors, deleteNamespace, type ChunkRecord } from '../lib/pinecone';
+import { upsertVectors, deleteNamespace } from '../lib/pinecone';
+import type { ChunkRecord } from '../lib/_types';
+import type { DocPart, IngestResult } from './_types';
 
 const OPENAI_KEY = process.env.OPENAI_API_KEY;
 const EMBED_BATCH = 100;
 const MAX_FILES_S3_GCS = 200;
 
-export interface IngestResult {
-  status: 'ready' | 'failed';
-  chunkCount: number;
-  errorMessage?: string;
-}
-
-export interface DocPart {
-  content: string;
-  metadata?: { source?: string; page?: number };
-}
+export type { IngestResult } from './_types';
 
 function chunkText(text: string, size: number, overlap: number): string[] {
   const chunks: string[] = [];
@@ -43,7 +36,7 @@ async function parseBuffer(
   filename: string,
   mime?: string
 ): Promise<DocPart[]> {
-  const ext = filename.split('.').pop()?.toLowerCase() ?? '';
+  const ext = filename.split('.').pop()?.toLowerCase() || '';
   const parts: DocPart[] = [];
 
   if (mime === 'application/pdf' || ext === 'pdf') {
@@ -51,7 +44,7 @@ async function parseBuffer(
     try {
       const textResult = await parser.getText();
       parts.push({
-        content: textResult.text ?? '',
+        content: textResult.text || '',
         metadata: { source: filename },
       });
     } finally {
@@ -97,7 +90,7 @@ async function embedChunks(
       model: model === 'text-embedding-3-small' ? 'text-embedding-3-small' : model,
       input: batch,
     });
-    const order = res.data.sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+    const order = res.data.sort((a, b) => (a.index || 0) - (b.index || 0));
     for (const d of order) {
       if (d.embedding) out.push(d.embedding);
     }
@@ -123,7 +116,7 @@ async function fetchDocsFromS3(
       MaxKeys: MAX_FILES_S3_GCS,
     })
   );
-  const keys = (list.Contents ?? []).map((c) => c.Key).filter(Boolean) as string[];
+  const keys = (list.Contents || []).map((c) => c.Key).filter(Boolean) as string[];
   const allParts: DocPart[] = [];
   for (const key of keys) {
     const obj = await client.send(new GetObjectCommand({ Bucket: source.bucket, Key: key }));
@@ -179,9 +172,9 @@ export async function runKnowledgeBaseIngestion(
     { $set: { status: 'ingesting', errorMessage: undefined } }
   );
 
-  const size = k.chunkConfig?.size ?? 512;
-  const overlap = k.chunkConfig?.overlap ?? 64;
-  const model = k.embeddingModel ?? 'text-embedding-3-small';
+  const size = k.chunkConfig?.size || 512;
+  const overlap = k.chunkConfig?.overlap || 64;
+  const model = k.embeddingModel || 'text-embedding-3-small';
   const namespace = String(knowledgeBaseId);
 
   try {
@@ -193,7 +186,7 @@ export async function runKnowledgeBaseIngestion(
         docParts.push(...parts);
       }
     } else {
-      const source = k.source ?? { type: 'upload' };
+      const source = k.source || { type: 'upload' };
       if (source.type === 's3' && source.bucket) {
         const credId = source.credentialId;
         if (!credId) throw new Error('S3 source requires credentialId');
@@ -228,7 +221,7 @@ export async function runKnowledgeBaseIngestion(
       const chunks = chunkText(part.content, size, overlap);
       for (const c of chunks) {
         allTexts.push(c);
-        metaList.push(part.metadata ?? {});
+        metaList.push(part.metadata || {});
       }
     }
 
@@ -245,7 +238,7 @@ export async function runKnowledgeBaseIngestion(
     const vectors = await embedChunks(model, allTexts);
     const records: ChunkRecord[] = allTexts.map((text, i) => ({
       id: `${namespace}-${i}-${Date.now()}`,
-      values: vectors[i] ?? [],
+      values: vectors[i] || [],
       metadata: { text, ...metaList[i] },
     }));
 

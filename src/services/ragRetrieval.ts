@@ -2,17 +2,11 @@ import type { Types } from 'mongoose';
 import OpenAI from 'openai';
 import { KnowledgeBase } from '../models/KnowledgeBase';
 import { queryVectors } from '../lib/pinecone';
+import type { RetrievedChunk, RetrieveResult } from './_types';
 
 const OPENAI_KEY = process.env.OPENAI_API_KEY;
 
-export interface RetrievedChunk {
-  text: string;
-  metadata?: { source?: string; page?: number; [key: string]: unknown };
-}
-
-export interface RetrieveResult {
-  chunks: RetrievedChunk[];
-}
+export type { RetrievedChunk, RetrieveResult } from './_types';
 
 export async function retrieveChunks(
   knowledgeBaseId: Types.ObjectId,
@@ -25,7 +19,7 @@ export async function retrieveChunks(
 
   if (!OPENAI_KEY) throw new Error('OPENAI_API_KEY is not set');
   const openai = new OpenAI({ apiKey: OPENAI_KEY });
-  const model = (kb as { embeddingModel?: string }).embeddingModel ?? 'text-embedding-3-small';
+  const model = (kb as { embeddingModel?: string }).embeddingModel || 'text-embedding-3-small';
   const res = await openai.embeddings.create({
     model,
     input: query,
@@ -37,7 +31,7 @@ export async function retrieveChunks(
   const matches = await queryVectors(namespace, vector, topK);
 
   const chunks: RetrievedChunk[] = matches.map((m) => ({
-    text: (m.metadata?.text as string) ?? '',
+    text: (m.metadata?.text as string) || '',
     metadata: m.metadata as Record<string, unknown> | undefined,
   }));
 

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { getRequestEnvironment, getOrgId, isValidObjectId } from '../lib/env';
-import { Evaluation } from '../models/Evaluation';
+import { getRequestEnvironment, getOrgId, isValidObjectId } from '../../lib/env';
+import { Evaluation } from '../../models/Evaluation';
 
 export async function register(fastify: FastifyInstance): Promise<void> {
   fastify.post('/', async (request, reply) => {
@@ -35,7 +35,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       run_id: evaluation.runId,
       eval_suite: evaluation.eval_suite,
       status: evaluation.status,
-      created_at: (evaluation as unknown as { createdAt: Date }).createdAt?.toISOString?.() ?? new Date().toISOString(),
+      created_at: (evaluation as unknown as { createdAt: Date }).createdAt?.toISOString?.() || new Date().toISOString(),
     });
   });
 
@@ -60,7 +60,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
           id: String(doc._id),
           run_id: doc.runId,
           status: doc.status,
-          created_at: doc.createdAt?.toISOString?.() ?? new Date().toISOString(),
+          created_at: doc.createdAt?.toISOString?.() || new Date().toISOString(),
         };
       }),
     });
@@ -93,8 +93,8 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       id: String(e._id),
       run_id: e.runId,
       status: e.status,
-      metrics: e.metrics ?? {},
-      created_at: e.createdAt?.toISOString?.() ?? new Date().toISOString(),
+      metrics: e.metrics || {},
+      created_at: e.createdAt?.toISOString?.() || new Date().toISOString(),
     });
   });
 }

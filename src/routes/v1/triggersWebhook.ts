@@ -23,7 +23,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     if (expectedSecret && expectedSecret !== secret) {
       return reply.code(401).send({ error: 'Invalid webhook secret' });
     }
-    const input = request.body ?? {};
+    const input = request.body || {};
     try {
       const result = await runPipeline(
         t.pipelineId.toString(),

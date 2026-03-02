@@ -1,4 +1,6 @@
-import { SessionModel } from './models/Session';
+import { SessionModel } from '../models/Session';
+import type { MongoSessionStore } from './_types';
+export type { MongoSessionStore };
 
 function toPlainSession(session: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -28,12 +30,6 @@ function fromPlainSession(data: Record<string, unknown>): Record<string, unknown
     if (typeof c.originalExpires === 'string') c.originalExpires = new Date(c.originalExpires);
   }
   return out;
-}
-
-export interface MongoSessionStore {
-  set(sessionId: string, session: Record<string, unknown>, callback: (err?: Error) => void): void;
-  get(sessionId: string, callback: (err: Error | null, session?: Record<string, unknown> | null) => void): void;
-  destroy(sessionId: string, callback: (err?: Error) => void): void;
 }
 
 export function createMongoSessionStore(maxAgeMs: number): MongoSessionStore {

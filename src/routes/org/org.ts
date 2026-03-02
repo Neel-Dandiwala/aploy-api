@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify';
-import { getRequestEnvironment, getOrgId, isValidObjectId } from '../lib/env';
-import { decryptCredentials } from '../lib/encrypt';
-import { Org } from '../models/Org';
-import { User } from '../models/User';
-import { OrgCredential, encryptCredentialPayload, type OrgCredentialPayload } from '../models/OrgCredential';
-import { ApiKey, createApiKeyRecord } from '../models/ApiKey';
+import axios from 'axios';
+import { getRequestEnvironment, getOrgId, isValidObjectId } from '../../lib/env';
+import { decryptCredentials } from '../../lib/encrypt';
+import { Org } from '../../models/Org';
+import { User } from '../../models/User';
+import { OrgCredential, encryptCredentialPayload, type OrgCredentialPayload } from '../../models/OrgCredential';
+import { ApiKey, createApiKeyRecord } from '../../models/ApiKey';
 
 export async function register(fastify: FastifyInstance): Promise<void> {
   fastify.get('/', async (request, reply) => {
@@ -59,7 +60,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
           name: doc.name,
           type: doc.type,
           status: doc.status,
-          last_tested_at: doc.lastTestedAt?.toISOString?.() ?? null,
+          last_tested_at: doc.lastTestedAt?.toISOString?.() || null,
         };
       }),
     });
@@ -109,7 +110,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       name: cred.name,
       type: cred.type,
       status: cred.status,
-      created_at: (cred as unknown as { createdAt: Date }).createdAt?.toISOString?.() ?? new Date().toISOString(),
+      created_at: (cred as unknown as { createdAt: Date }).createdAt?.toISOString?.() || new Date().toISOString(),
     });
   });
 
@@ -132,10 +133,11 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       if (cred.type === 'hf') {
         const token = (payload as { token?: string }).token;
         if (!token) throw new Error('Missing token');
-        const res = await fetch('https://huggingface.co/api/whoami-v2', {
+        const res = await axios.get('https://huggingface.co/api/whoami-v2', {
           headers: { Authorization: `Bearer ${token}` },
+          validateStatus: () => true,
         });
-        if (!res.ok) throw new Error(`HF API returned ${res.status}`);
+        if (res.status !== 200) throw new Error(`HF API returned ${res.status}`);
       }
       // S3/GCS: could add @aws-sdk/client-s3 and @google-cloud/storage for real tests; for now mark ok
     } catch (e) {
@@ -182,8 +184,8 @@ export async function register(fastify: FastifyInstance): Promise<void> {
           id: String(doc._id),
           name: doc.name,
           key_prefix: doc.keyPrefix,
-          last_used_at: doc.lastUsedAt?.toISOString?.() ?? null,
-          created_at: doc.createdAt?.toISOString?.() ?? new Date().toISOString(),
+          last_used_at: doc.lastUsedAt?.toISOString?.() || null,
+          created_at: doc.createdAt?.toISOString?.() || new Date().toISOString(),
         };
       }),
     });
@@ -211,7 +213,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       name: key.name,
       key_prefix: keyPrefix,
       raw_key: rawKey,
-      created_at: (key as unknown as { createdAt: Date }).createdAt?.toISOString?.() ?? new Date().toISOString(),
+      created_at: (key as unknown as { createdAt: Date }).createdAt?.toISOString?.() || new Date().toISOString(),
     });
   });
 

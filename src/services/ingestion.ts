@@ -1,19 +1,16 @@
+import axios from 'axios';
 import { S3Client, ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/client-s3';
 import { Storage } from '@google-cloud/storage';
 import { decryptCredentials } from '../lib/encrypt';
 import { DatasetVersion } from '../models/DatasetVersion';
 import { Dataset } from '../models/Dataset';
 import { OrgCredential } from '../models/OrgCredential';
+import { readDatasetFile, datasetFileExists } from '../lib/datasetStorage';
 import type { Types } from 'mongoose';
+import type { IngestionResult } from './_types';
 
 const MAX_FILES_TO_SAMPLE = 50;
 const MAX_ROWS_CAP = 10_000_000;
-
-interface IngestionResult {
-  status: 'ready' | 'failed';
-  row_count: number;
-  errorMessage?: string;
-}
 
 async function countJsonlLinesFromStream(stream: AsyncIterable<Uint8Array> | Iterable<Uint8Array>): Promise<number> {
   let count = 0;
@@ -22,7 +19,7 @@ async function countJsonlLinesFromStream(stream: AsyncIterable<Uint8Array> | Ite
     const str = Buffer.from(chunk).toString('utf8');
     buffer += str;
     const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
+    buffer = lines.pop() || '';
     count += lines.filter((l) => l.trim().length > 0).length;
   }
   if (buffer.trim()) count += 1;
@@ -47,7 +44,7 @@ async function ingestFromS3(
       MaxKeys: MAX_FILES_TO_SAMPLE,
     })
   );
-  const keys = (list.Contents ?? []).map((c) => c.Key).filter(Boolean) as string[];
+  const keys = (list.Contents || []).map((c) => c.Key).filter(Boolean) as string[];
   let total = 0;
   for (const key of keys) {
     const obj = await client.send(new GetObjectCommand({ Bucket: source.bucket, Key: key! }));
@@ -87,16 +84,17 @@ async function ingestFromHf(
   source: { dataset?: string; datasetName?: string },
   credentialPayload: { token: string }
 ): Promise<{ row_count: number }> {
-  const datasetName = source.dataset ?? source.datasetName ?? '';
+  const datasetName = source.dataset || source.datasetName || '';
   if (!datasetName) throw new Error('HF source must include dataset (e.g. repo_id/dataset_name)');
   const url = `https://datasets-server.huggingface.co/info?dataset=${encodeURIComponent(datasetName)}`;
-  const res = await fetch(url, {
+  const res = await axios.get<{ splits?: Array<{ num_examples?: number }> }>(url, {
     headers: { Authorization: `Bearer ${credentialPayload.token}` },
+    validateStatus: () => true,
   });
-  if (!res.ok) throw new Error(`HF datasets server returned ${res.status}`);
-  const info = (await res.json()) as { splits?: Array<{ num_examples?: number }> };
-  const splits = info.splits ?? [];
-  const row_count = splits.reduce((sum, s) => sum + (s.num_examples ?? 0), 0);
+  if (res.status !== 200) throw new Error(`HF datasets server returned ${res.status}`);
+  const info = res.data;
+  const splits = info.splits || [];
+  const row_count = splits.reduce((sum, s) => sum + (s.num_examples || 0), 0);
   return { row_count };
 }
 
@@ -112,7 +110,7 @@ export async function runIngestion(
   };
   if (d.orgId.toString() !== orgId.toString()) throw new Error('Dataset not found');
 
-  const source = d.source ?? { type: 'upload' };
+  const source = d.source || { type: 'upload' };
   const lastVersion = await DatasetVersion.findOne({ datasetId }).sort({ createdAt: -1 }).lean();
   const nextTag = lastVersion ? `${(lastVersion as { tag: string }).tag}_${Date.now()}` : 'v1';
 
@@ -125,6 +123,21 @@ export async function runIngestion(
 
   try {
     if (source.type === 'upload') {
+      const localPath = (source as { localPath?: string }).localPath;
+      if (localPath && datasetFileExists(localPath)) {
+        const buf = await readDatasetFile(localPath);
+        const lines = buf.toString('utf8').split('\n').filter((l) => l.trim().length > 0);
+        const row_count = Math.min(lines.length, MAX_ROWS_CAP);
+        await DatasetVersion.updateOne(
+          { _id: newVersion._id },
+          { $set: { status: 'ready', row_count, sourceSnapshot: { type: 'upload', localPath } } }
+        );
+        await Dataset.updateOne(
+          { _id: datasetId },
+          { $set: { status: 'ready', row_count } }
+        );
+        return { status: 'ready', row_count };
+      }
       await DatasetVersion.updateOne(
         { _id: newVersion._id },
         { $set: { status: 'ready', row_count: 0 } }
@@ -156,7 +169,7 @@ export async function runIngestion(
         );
       } else {
         result = await ingestFromHf(
-          { datasetName: source.datasetName ?? source.dataset },
+          { datasetName: source.datasetName || source.dataset },
           payload as { token: string }
         );
       }

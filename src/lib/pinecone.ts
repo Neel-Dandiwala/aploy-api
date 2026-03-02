@@ -1,4 +1,5 @@
 import { Pinecone } from '@pinecone-database/pinecone';
+import type { ChunkRecord, QueryResult } from './_types';
 
 const INDEX_NAME = process.env.PINECONE_INDEX || 'aploy-rag';
 
@@ -24,11 +25,7 @@ export async function getIndexHost(): Promise<string> {
   return host;
 }
 
-export interface ChunkRecord {
-  id: string;
-  values: number[];
-  metadata?: { text?: string; source?: string; page?: number; [key: string]: unknown };
-}
+export type { ChunkRecord, QueryResult } from './_types';
 
 /**
  * Upsert vectors into the given namespace (typically knowledgeBaseId).
@@ -45,15 +42,9 @@ export async function upsertVectors(
     records: records.map((r) => ({
       id: r.id,
       values: r.values,
-      metadata: (r.metadata ?? {}) as Record<string, string | number | boolean>,
+      metadata: (r.metadata || {}) as Record<string, string | number | boolean>,
     })),
   });
-}
-
-export interface QueryResult {
-  id: string;
-  score?: number;
-  metadata?: { text?: string; [key: string]: unknown };
 }
 
 /**
@@ -73,11 +64,11 @@ export async function queryVectors(
     topK,
     includeMetadata: true,
   });
-  const matches = (res as { matches?: Array<{ id?: string; score?: number; metadata?: Record<string, unknown> }> }).matches ?? [];
+  const matches = (res as { matches?: Array<{ id?: string; score?: number; metadata?: Record<string, unknown> }> }).matches || [];
   return matches.map((m) => ({
-    id: m.id ?? '',
+    id: m.id || '',
     score: m.score,
-    metadata: m.metadata ?? {},
+    metadata: m.metadata || {},
   }));
 }
 

@@ -1,43 +1,40 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import axios from 'axios';
 import speakeasy from 'speakeasy';
 import QRCode from 'qrcode';
 import { User } from '../models/User';
 import { Org } from '../models/Org';
+import type { GoogleUserInfo } from './_types';
 
 const apiBase = (process.env.API_URL || 'http://localhost:4000').replace(/\/$/, '');
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || 'mock';
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || 'mock';
 const redirectUri = `${apiBase}/auth/google/callback`;
 
-interface GoogleUserInfo {
-  id: string;
-  email?: string;
-  name?: string;
-  picture?: string;
-}
-
 async function getGoogleUser(code: string): Promise<GoogleUserInfo> {
-  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
+  const tokenRes = await axios.post<{ access_token: string }>(
+    'https://oauth2.googleapis.com/token',
+    new URLSearchParams({
       code,
       client_id: GOOGLE_CLIENT_ID,
       client_secret: GOOGLE_CLIENT_SECRET,
       redirect_uri: redirectUri,
       grant_type: 'authorization_code',
     }),
-  });
-  if (!tokenRes.ok) {
-    const text = await tokenRes.text();
-    throw new Error(`Token exchange failed: ${tokenRes.status} ${text}`);
+    { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, validateStatus: () => true }
+  );
+  if (tokenRes.status !== 200) {
+    throw new Error(`Token exchange failed: ${tokenRes.status} ${JSON.stringify(tokenRes.data)}`);
   }
-  const tokenData = (await tokenRes.json()) as { access_token: string };
-  const userRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+  const tokenData = tokenRes.data;
+  const userRes = await axios.get<GoogleUserInfo>('https://www.googleapis.com/oauth2/v2/userinfo', {
     headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    validateStatus: () => true,
   });
-  if (!userRes.ok) throw new Error('Userinfo failed');
-  return userRes.json() as Promise<GoogleUserInfo>;
+  if (userRes.status !== 200) {
+    throw new Error('Userinfo failed');
+  }
+  return userRes.data;
 }
 
 export async function authPlugin(fastify: FastifyInstance): Promise<void> {
@@ -66,11 +63,11 @@ export async function authPlugin(fastify: FastifyInstance): Promise<void> {
       if (!user) {
         user = await User.create({
           googleId: profile.id,
-          email: profile.email ?? '',
+          email: profile.email || '',
           name: profile.name,
           picture: profile.picture,
         });
-        const slug = (profile.email ?? '').split('@')[0]?.replace(/\W/g, '') || 'org';
+        const slug = (profile.email || '').split('@')[0]?.replace(/\W/g, '') || 'org';
         const org = await Org.create({ name: `${user.name}'s Org`, slug, ownerId: user._id });
         user.defaultOrgId = org._id;
         await user.save();
@@ -124,7 +121,7 @@ export async function authPlugin(fastify: FastifyInstance): Promise<void> {
     if (!user) return reply.code(401).send({ error: 'Not authenticated' });
     const body = request.body as { token?: string };
     const u = user as { mfaSecret?: string };
-    const valid = speakeasy.totp.verify({ secret: u.mfaSecret!, encoding: 'base32', token: body.token ?? '' });
+    const valid = speakeasy.totp.verify({ secret: u.mfaSecret!, encoding: 'base32', token: body.token || '' });
     if (!valid) return reply.code(400).send({ error: 'Invalid code' });
     (user as { mfaEnabled?: boolean }).mfaEnabled = true;
     await user.save();
@@ -139,7 +136,7 @@ export async function authPlugin(fastify: FastifyInstance): Promise<void> {
     if (!user) return reply.code(401).send({ error: 'Not authenticated' });
     const body = request.body as { token?: string };
     const u = user as { mfaSecret?: string };
-    const valid = speakeasy.totp.verify({ secret: u.mfaSecret!, encoding: 'base32', token: body.token ?? '' });
+    const valid = speakeasy.totp.verify({ secret: u.mfaSecret!, encoding: 'base32', token: body.token || '' });
     if (!valid) return reply.code(400).send({ error: 'Invalid code' });
     (request.session as { mfaVerified?: boolean }).mfaVerified = true;
     await new Promise<void>((resolve, reject) => {

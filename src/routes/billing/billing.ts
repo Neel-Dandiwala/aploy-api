@@ -1,13 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { Readable } from 'stream';
-import { getOrgId } from '../lib/env';
-import { Org } from '../models/Org';
+import { getOrgId } from '../../lib/env';
+import { Org } from '../../models/Org';
 import {
   getOrCreateStripeCustomer,
   getUsageForCustomer,
   listInvoicesForCustomer,
   constructWebhookEvent,
-} from '../services/stripeBilling';
+} from '../../services/stripeBilling';
 
 export async function register(fastify: FastifyInstance): Promise<void> {
   fastify.addHook('preParsing', async (request, reply, payload) => {
@@ -65,8 +65,8 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     const orgId = getOrgId(request);
     if (!orgId) return reply.code(400).send({ error: 'No workspace' });
     const user = request.user as { email?: string; name?: string } | undefined;
-    const email = user?.email ?? '';
-    const customerId = await getOrCreateStripeCustomer(orgId, email, user?.name ?? undefined);
+    const email = user?.email || '';
+    const customerId = await getOrCreateStripeCustomer(orgId, email, user?.name || undefined);
     if (!customerId) {
       return reply.code(503).send({ error: 'Billing not configured. Set STRIPE_SECRET_KEY.' });
     }

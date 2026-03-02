@@ -7,7 +7,9 @@
   "scripts": {
     "start": "tsx src/index.ts",
     "dev": "nodemon --watch src --ext ts,json --exec \"tsx src/index.ts\"",
-    "db:sync": "tsx src/scripts/sync-db.ts"
+    "db:sync": "tsx src/scripts/sync-db.ts",
+    "worker": "tsx src/workers/runProcessor.ts",
+    "build:training": "docker build -t aploy/training:latest docker/training"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.992.0",
@@ -17,9 +19,12 @@
     "@fastify/session": "^10.6.1",
     "@google-cloud/storage": "^7.19.0",
     "@pinecone-database/pinecone": "^7.1.0",
+    "axios": "^1.13.5",
+    "bull": "^4.16.5",
     "cheerio": "^1.2.0",
     "dotenv": "^16.3.1",
     "fastify": "^4.28.1",
+    "ioredis": "^5.10.0",
     "mongoose": "^8.0.3",
     "openai": "^6.22.0",
     "pdf-parse": "^2.4.5",

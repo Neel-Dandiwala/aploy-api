@@ -3,12 +3,13 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import cookie from '@fastify/cookie';
 import session from '@fastify/session';
-import { connectDb } from './db';
-import { createMongoSessionStore } from './sessionStore';
+import { connectDb } from './core/db';
+import { createMongoSessionStore } from './core/sessionStore';
 import { authPlugin } from './auth';
 import { apiPlugin } from './routes/api';
 import { v1Plugin } from './routes/v1';
 import { register as registerTriggersWebhook } from './routes/v1/triggersWebhook';
+import { register as registerInternalCallback } from './routes/internal/callback';
 
 const PORT = Number(process.env.PORT) || 4000;
 
@@ -42,6 +43,7 @@ async function build() {
   await fastify.register(apiPlugin, { prefix: '/api' });
   await fastify.register(v1Plugin, { prefix: '/v1' });
   await fastify.register(registerTriggersWebhook, { prefix: '/v1/triggers' });
+  await fastify.register(registerInternalCallback, { prefix: '/internal' });
 
   return fastify;
 }

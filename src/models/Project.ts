@@ -11,6 +11,7 @@ const projectSchema = new mongoose.Schema(
     base_model: { type: String, required: true },
     objective: { type: String, required: true },
     visibility: { type: String, default: 'private' },
+    auto_fix_enabled: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

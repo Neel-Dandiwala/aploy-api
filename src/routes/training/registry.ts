@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { getRequestEnvironment, getOrgId, isValidObjectId } from '../lib/env';
-import { ModelVersion } from '../models/ModelVersion';
+import { getRequestEnvironment, getOrgId, isValidObjectId } from '../../lib/env';
+import { ModelVersion } from '../../models/ModelVersion';
 
 export async function register(fastify: FastifyInstance): Promise<void> {
   fastify.post<{
@@ -13,10 +13,10 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       const id = `mv_${Date.now().toString(36)}`;
       return reply.code(201).send({
         id,
-        project_id: body.project_id ?? 'proj_demo1',
-        run_id: body.run_id ?? 'run_1',
-        dataset_version_id: body.dataset_version_id ?? 'dsv_1',
-        metrics_summary: body.metrics_summary ?? {},
+        project_id: body.project_id || 'proj_demo1',
+        run_id: body.run_id || 'run_1',
+        dataset_version_id: body.dataset_version_id || 'dsv_1',
+        metrics_summary: body.metrics_summary || {},
         created_at: new Date().toISOString(),
       });
     }
@@ -28,8 +28,8 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     }
     const modelVersion = await ModelVersion.create({
       orgId,
-      projectId: String(body.project_id ?? ''),
-      runId: String(body.run_id ?? ''),
+      projectId: String(body.project_id || ''),
+      runId: String(body.run_id || ''),
       datasetVersionId: body.dataset_version_id != null ? String(body.dataset_version_id) : undefined,
       lineage: body.lineage as object | undefined,
       metrics_summary: body.metrics_summary as object | undefined,
@@ -40,7 +40,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       run_id: modelVersion.runId,
       dataset_version_id: modelVersion.datasetVersionId,
       metrics_summary: modelVersion.metrics_summary,
-      created_at: (modelVersion as unknown as { createdAt: Date }).createdAt?.toISOString?.() ?? new Date().toISOString(),
+      created_at: (modelVersion as unknown as { createdAt: Date }).createdAt?.toISOString?.() || new Date().toISOString(),
     });
   });
 
@@ -74,7 +74,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
           run_id: doc.runId,
           dataset_version_id: doc.datasetVersionId,
           metrics_summary: doc.metrics_summary,
-          created_at: doc.createdAt?.toISOString?.() ?? new Date().toISOString(),
+          created_at: doc.createdAt?.toISOString?.() || new Date().toISOString(),
         };
       }),
     });
@@ -105,8 +105,8 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       project_id: m.projectId,
       run_id: m.runId,
       dataset_version_id: m.datasetVersionId,
-      lineage: m.lineage ?? {},
-      created_at: m.createdAt?.toISOString?.() ?? new Date().toISOString(),
+      lineage: m.lineage || {},
+      created_at: m.createdAt?.toISOString?.() || new Date().toISOString(),
     });
   });
 

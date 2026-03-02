@@ -1,34 +1,22 @@
 import type { FastifyInstance } from 'fastify';
 import multipart from '@fastify/multipart';
-import { getRequestEnvironment, getOrgId, isValidObjectId } from '../lib/env';
-import { KnowledgeBase } from '../models/KnowledgeBase';
-import { runKnowledgeBaseIngestion } from '../services/ragIngestion';
-
-type KBDoc = {
-  _id: unknown;
-  name: string;
-  source?: { type?: string; bucket?: string; prefix?: string; credentialId?: unknown };
-  chunkConfig?: { size?: number; overlap?: number };
-  embeddingModel?: string;
-  embeddingDimension?: number;
-  status?: string;
-  chunkCount?: number;
-  errorMessage?: string;
-  createdAt?: Date;
-};
+import { getRequestEnvironment, getOrgId, isValidObjectId } from '../../lib/env';
+import { KnowledgeBase } from '../../models/KnowledgeBase';
+import { runKnowledgeBaseIngestion } from '../../services/ragIngestion';
+import type { KBDoc } from './_types';
 
 function toApi(kb: KBDoc) {
   return {
     id: String(kb._id),
     name: kb.name,
-    source: kb.source ?? { type: 'upload' },
-    chunk_config: kb.chunkConfig ?? { size: 512, overlap: 64 },
-    embedding_model: kb.embeddingModel ?? 'text-embedding-3-small',
-    embedding_dimension: kb.embeddingDimension ?? 1536,
-    status: kb.status ?? 'pending',
-    chunk_count: kb.chunkCount ?? null,
-    error_message: kb.errorMessage ?? null,
-    created_at: kb.createdAt?.toISOString?.() ?? new Date().toISOString(),
+    source: kb.source || { type: 'upload' },
+    chunk_config: kb.chunkConfig || { size: 512, overlap: 64 },
+    embedding_model: kb.embeddingModel || 'text-embedding-3-small',
+    embedding_dimension: kb.embeddingDimension || 1536,
+    status: kb.status || 'pending',
+    chunk_count: kb.chunkCount || null,
+    error_message: kb.errorMessage || null,
+    created_at: kb.createdAt?.toISOString?.() || new Date().toISOString(),
   };
 }
 
@@ -50,11 +38,11 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       const id = `kb_${Date.now().toString(36)}`;
       return reply.code(201).send({
         id,
-        name: body.name ?? 'Untitled knowledge base',
-        source: body.source ?? { type: 'upload' },
-        chunk_config: body.chunk_config ?? { size: 512, overlap: 64 },
-        embedding_model: body.embedding_model ?? 'text-embedding-3-small',
-        embedding_dimension: body.embedding_dimension ?? 1536,
+        name: body.name || 'Untitled knowledge base',
+        source: body.source || { type: 'upload' },
+        chunk_config: body.chunk_config || { size: 512, overlap: 64 },
+        embedding_model: body.embedding_model || 'text-embedding-3-small',
+        embedding_dimension: body.embedding_dimension || 1536,
         status: 'pending',
         chunk_count: null,
         error_message: null,
@@ -65,11 +53,11 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     if (!orgId) return reply.code(400).send({ error: 'No workspace' });
     const kb = await KnowledgeBase.create({
       orgId,
-      name: body.name ?? 'Untitled knowledge base',
-      source: body.source ?? { type: 'upload' },
-      chunkConfig: body.chunk_config ?? { size: 512, overlap: 64 },
-      embeddingModel: body.embedding_model ?? 'text-embedding-3-small',
-      embeddingDimension: body.embedding_dimension ?? 1536,
+      name: body.name || 'Untitled knowledge base',
+      source: body.source || { type: 'upload' },
+      chunkConfig: body.chunk_config || { size: 512, overlap: 64 },
+      embeddingModel: body.embedding_model || 'text-embedding-3-small',
+      embeddingDimension: body.embedding_dimension || 1536,
       status: 'pending',
     });
     return reply.code(201).send(toApi(kb as KBDoc));
@@ -141,11 +129,11 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     if (env === 'sandbox') {
       return reply.send({
         id,
-        name: body.name ?? 'Docs KB',
-        source: body.source ?? { type: 'upload' },
-        chunk_config: body.chunk_config ?? { size: 512, overlap: 64 },
-        embedding_model: body.embedding_model ?? 'text-embedding-3-small',
-        embedding_dimension: body.embedding_dimension ?? 1536,
+        name: body.name || 'Docs KB',
+        source: body.source || { type: 'upload' },
+        chunk_config: body.chunk_config || { size: 512, overlap: 64 },
+        embedding_model: body.embedding_model || 'text-embedding-3-small',
+        embedding_dimension: body.embedding_dimension || 1536,
         status: 'ready',
         chunk_count: 42,
         error_message: null,
@@ -197,7 +185,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       while (part) {
         const buf = await part.toBuffer();
         fileBuffers.push({
-          filename: part.filename ?? 'file',
+          filename: part.filename || 'file',
           buffer: buf,
           mime: part.mimetype,
         });
@@ -216,7 +204,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       return reply.send({
         status: result.status,
         chunk_count: result.chunkCount,
-        error_message: result.errorMessage ?? null,
+        error_message: result.errorMessage || null,
       });
     } catch (err) {
       const e = err as Error;

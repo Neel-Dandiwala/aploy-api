@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import mongoose from 'mongoose';
-import { connectDb } from '../db';
+import { connectDb } from '../core/db';
 import { models } from '../models';
 
 /** Legacy collection names that were renamed to snake_case; drop them so only the new name exists. */

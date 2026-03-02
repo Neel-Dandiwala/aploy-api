@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { getRequestEnvironment, getOrgId, isValidObjectId } from '../lib/env';
-import { Deployment } from '../models/Deployment';
+import { getRequestEnvironment, getOrgId, isValidObjectId } from '../../lib/env';
+import { Deployment } from '../../models/Deployment';
 
 export async function register(fastify: FastifyInstance): Promise<void> {
   fastify.post('/', async (request, reply) => {
@@ -33,6 +33,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       status: 'deploying',
       endpoint_url: null,
     });
+
     return reply.code(201).send({
       id: String(deployment._id),
       model_version_id: deployment.modelVersionId,
@@ -40,7 +41,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       config: deployment.config,
       status: deployment.status,
       endpoint_url: deployment.endpoint_url,
-      created_at: (deployment as unknown as { createdAt: Date }).createdAt?.toISOString?.() ?? new Date().toISOString(),
+      created_at: (deployment as unknown as { createdAt: Date }).createdAt?.toISOString?.() || new Date().toISOString(),
     });
   });
 
@@ -71,10 +72,10 @@ export async function register(fastify: FastifyInstance): Promise<void> {
         return {
           id: String(doc._id),
           model_version_id: doc.modelVersionId,
-          type: doc.type ?? 'api',
+          type: doc.type || 'api',
           status: doc.status,
           endpoint_url: doc.endpoint_url,
-          created_at: doc.createdAt?.toISOString?.() ?? new Date().toISOString(),
+          created_at: doc.createdAt?.toISOString?.() || new Date().toISOString(),
         };
       }),
     });
@@ -103,11 +104,11 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     return reply.send({
       id: String(d._id),
       model_version_id: d.modelVersionId,
-      type: d.type ?? 'api',
-      config: d.config ?? {},
+      type: d.type || 'api',
+      config: d.config || {},
       status: d.status,
       endpoint_url: d.endpoint_url,
-      created_at: d.createdAt?.toISOString?.() ?? new Date().toISOString(),
+      created_at: d.createdAt?.toISOString?.() || new Date().toISOString(),
     });
   });
 
@@ -124,8 +125,8 @@ export async function register(fastify: FastifyInstance): Promise<void> {
         id,
         model_version_id: 'mv_1',
         type: 'api',
-        status: body.status ?? 'ready',
-        endpoint_url: body.endpoint_url ?? 'https://api.aploy.io/v1/models/mv_1/invoke',
+        status: body.status || 'ready',
+        endpoint_url: body.endpoint_url || 'https://api.aploy.io/v1/models/mv_1/invoke',
         created_at: new Date().toISOString(),
       });
     }
@@ -142,10 +143,10 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     return reply.send({
       id: String(d._id),
       model_version_id: d.modelVersionId,
-      type: d.type ?? 'api',
+      type: d.type || 'api',
       status: d.status,
       endpoint_url: d.endpoint_url,
-      created_at: d.createdAt?.toISOString?.() ?? new Date().toISOString(),
+      created_at: d.createdAt?.toISOString?.() || new Date().toISOString(),
     });
   });
 

@@ -1,13 +1,10 @@
+import axios from 'axios';
 import mongoose, { type Types } from 'mongoose';
 import { Pipeline } from '../models/Pipeline';
 import { Deployment } from '../models/Deployment';
 import type { PipelineStep, PipelineStepRetrieve } from '../models/Pipeline';
 import { retrieveChunks } from './ragRetrieval';
-
-interface ExecutionContext {
-  input: unknown;
-  steps: Record<string, unknown>;
-}
+import type { ExecutionContext } from './_types';
 
 function getByPath(obj: unknown, path: string): unknown {
   const parts = path.replace(/^\./, '').split('.');
@@ -69,7 +66,7 @@ export async function runPipeline(
   const pipeline = await Pipeline.findOne({ _id: pipelineId, orgId }).lean();
   if (!pipeline) throw new Error('Pipeline not found');
   const p = pipeline as { steps: PipelineStep[] };
-  const steps = p.steps ?? [];
+  const steps = p.steps || [];
   if (steps.length === 0) {
     return { output: input, steps: {} };
   }
@@ -100,17 +97,16 @@ export async function runPipeline(
         Object.assign(body, ctx.input);
       }
       try {
-        const res = await fetch(d.endpoint_url, {
-          method: 'POST',
+        const res = await axios.post(d.endpoint_url, body, {
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
+          validateStatus: () => true,
+          transformResponse: [(r) => r],
         });
-        const text = await res.text();
         let output: unknown;
         try {
-          output = JSON.parse(text);
+          output = JSON.parse(res.data as string);
         } catch {
-          output = { raw: text };
+          output = { raw: res.data };
         }
         ctx.steps[step.id] = output;
       } catch (err) {
@@ -123,10 +119,10 @@ export async function runPipeline(
       }
     } else if (step.type === 'retrieve') {
       const retrieveStep = step as PipelineStepRetrieve;
-      const queryRef = retrieveStep.queryMapping ?? '$.input.query';
+      const queryRef = retrieveStep.queryMapping || '$.input.query';
       const query = resolveValue(ctx, queryRef);
       const queryStr = typeof query === 'string' ? query : query != null ? String(query) : '';
-      const topK = retrieveStep.topK ?? 5;
+      const topK = retrieveStep.topK || 5;
       try {
         const result = await retrieveChunks(
           new mongoose.Types.ObjectId(retrieveStep.knowledgeBaseId),
@@ -145,22 +141,24 @@ export async function runPipeline(
       }
     } else if (step.type === 'http') {
       const url = resolveValue(ctx, (step as { url: string }).url) as string;
-      const method = ((step as { method?: string }).method ?? 'GET') as string;
+      const method = ((step as { method?: string }).method || 'GET') as string;
       const headers = resolveMapping(ctx, (step as { headers?: Record<string, string> }).headers) as Record<string, string>;
       const bodyMapping = (step as { bodyMapping?: Record<string, string> }).bodyMapping;
       const body = bodyMapping ? resolveMapping(ctx, bodyMapping) : undefined;
       try {
-        const res = await fetch(url, {
-          method,
+        const res = await axios.request({
+          url,
+          method: method as 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
           headers: { 'Content-Type': 'application/json', ...headers },
-          body: body ? JSON.stringify(body) : undefined,
+          data: body,
+          validateStatus: () => true,
+          transformResponse: [(r) => r],
         });
-        const text = await res.text();
         let output: unknown;
         try {
-          output = JSON.parse(text);
+          output = JSON.parse(res.data as string);
         } catch {
-          output = { raw: text };
+          output = { raw: res.data };
         }
         ctx.steps[step.id] = output;
       } catch (err) {
@@ -172,7 +170,7 @@ export async function runPipeline(
         };
       }
     } else {
-      const depIds = (step as { dependsOn?: string[] }).dependsOn ?? [];
+      const depIds = (step as { dependsOn?: string[] }).dependsOn || [];
       const lastDep = depIds[depIds.length - 1];
       const inputVal = lastDep ? ctx.steps[lastDep] : ctx.input;
       const pickKeys = (step as { pickKeys?: string[] }).pickKeys;

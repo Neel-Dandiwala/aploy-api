@@ -1,12 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-
-interface RecommendContext {
-  model_size?: string;
-  region?: string;
-  base_model?: string;
-  objective?: string;
-  dataset_rows?: number;
-}
+import { RECOMMENDED_BASE_MODELS } from '../../config/baseModels';
+import type { RecommendContext } from './_types';
 
 export async function register(fastify: FastifyInstance): Promise<void> {
   fastify.get('/base-models', async (_request, reply) => {

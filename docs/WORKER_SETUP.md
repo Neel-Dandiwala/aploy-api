@@ -50,10 +50,11 @@ The worker polls the Bull queue, picks up run jobs, and executes them in Docker 
 ## Flow
 
 1. User creates a run via `POST /api/runs` or `POST /api/runs/test` (safeguard)
-2. API creates Run record and enqueues job to Bull (if Redis connected)
-3. Worker receives job, runs `docker run` with config
-4. Container executes training (or 1-step safeguard), POSTs progress to `POST /internal/runs/:id/callback`
-5. API updates Run status, metrics, and on success creates ModelVersion
+2. API validates script + config + dataset compatibility before execution
+3. API creates Run record and enqueues job to Bull (if Redis connected)
+4. Worker receives job, runs `docker run` with config + script artifact (`USER_SCRIPT_B64`)
+5. Container executes user script (if present) in isolated runtime, POSTs progress to `POST /internal/runs/:id/callback`
+6. API updates Run status/`workflow_state`, handles auto-fix retries, and on success creates ModelVersion
 
 ## Callback URL and Docker Networking
 

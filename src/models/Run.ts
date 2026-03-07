@@ -13,6 +13,8 @@ const runSchema = new mongoose.Schema(
     config: { type: mongoose.Schema.Types.Mixed },
     compute: { type: mongoose.Schema.Types.Mixed },
     status: { type: String, required: true },
+    workflow_state: { type: String, default: 'queued' },
+    validation: { type: mongoose.Schema.Types.Mixed },
     metrics: { type: mongoose.Schema.Types.Mixed },
     checkpoints: { type: [mongoose.Schema.Types.Mixed] },
     duration_sec: { type: Number },

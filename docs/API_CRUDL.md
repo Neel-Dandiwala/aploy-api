@@ -9,6 +9,8 @@ With `X-Environment: production`, all operations are scoped by the authenticated
 | **Dataset ingest** | — | `POST /api/datasets/:id/ingest` | — | — | — |
 | **Runs** | `GET /api/runs` | `POST /api/runs` | `GET /api/runs/:id` | `PATCH /api/runs/:id` | `DELETE /api/runs/:id` |
 | **Runs logs** | — | — | `GET /api/runs/:id/logs` | — | — |
+| **Project scripts** | `GET /api/projects/:id/scripts` | `POST /api/projects/:id/scripts` | `GET /api/projects/:id/scripts/:scriptId` | — | — |
+| **Script validation** | — | `POST /api/projects/:id/scripts/validate` | — | — | — |
 | **Evaluations** | `GET /api/evaluate` | `POST /api/evaluate` | `GET /api/evaluate/:id` | — | — |
 | **Registry (model versions)** | `GET /api/registry` | `POST /api/registry` | `GET /api/registry/:id` | — | `DELETE /api/registry/:id` |
 | **Deployments** | `GET /api/deploy` | `POST /api/deploy` | `GET /api/deploy/:id` | `PATCH /api/deploy/:id` | `DELETE /api/deploy/:id` |

@@ -6,6 +6,7 @@ export interface RunJobPayload {
   run_id: string;
   project_id: string;
   script_version_id?: string;
+  script_code?: string;
   base_model: string;
   objective: string;
   dataset: {

@@ -13,10 +13,11 @@ const WORKER_SECRET = process.env.WORKER_SECRET || process.env.SESSION_SECRET ||
 const DOCKER_IMAGE = process.env.TRAINING_IMAGE || 'aploy/training:latest';
 
 async function runDockerJob(payload: RunJobPayload): Promise<void> {
-  const { run_id, config, dataset, callback_url, is_safeguard } = payload;
+  const { run_id, config, dataset, callback_url, is_safeguard, script_code, script_version_id } = payload;
   const callbackWithHost = callback_url.replace('localhost', 'host.docker.internal').replace('127.0.0.1', 'host.docker.internal');
+  const scriptB64 = script_code ? Buffer.from(script_code, 'utf8').toString('base64') : '';
 
-  const proc = spawn('docker', [
+  const dockerArgs = [
     'run', '--rm',
     '-e', `RUN_ID=${run_id}`,
     '-e', `SAFEGUARD=${is_safeguard ? '1' : '0'}`,
@@ -25,42 +26,60 @@ async function runDockerJob(payload: RunJobPayload): Promise<void> {
     '-e', `CALLBACK_URL=${callbackWithHost}`,
     '-e', `APLOY_API_KEY=${WORKER_SECRET}`,
     '--add-host=host.docker.internal:host-gateway',
-    DOCKER_IMAGE,
-  ], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  ];
+  if (scriptB64) {
+    dockerArgs.push('-e', `USER_SCRIPT_B64=${scriptB64}`);
+  }
+  if (script_version_id) {
+    dockerArgs.push('-e', `SCRIPT_VERSION_ID=${script_version_id}`);
+  }
+  dockerArgs.push(DOCKER_IMAGE);
 
-  let stderr = '';
-  proc.stderr?.on('data', (chunk) => {
-    stderr += chunk.toString();
-  });
+  await new Promise<void>((resolve, reject) => {
+    const proc = spawn('docker', dockerArgs, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
 
-  proc.on('close', async (code) => {
-    if (code !== 0) {
-      try {
-        const res = await fetch(`${API_BASE}/internal/runs/${run_id}/callback`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${WORKER_SECRET}`,
-          },
-          body: JSON.stringify({
-            event: 'failed',
-            error: stderr || `Container exited with code ${code}`,
-            passed: is_safeguard ? false : undefined,
-          }),
-        });
-        if (!res.ok) console.error('Callback failed:', await res.text());
-      } catch (e) {
-        console.error('Callback error:', e);
+    let stderr = '';
+    proc.stderr?.on('data', (chunk) => {
+      stderr += chunk.toString();
+    });
+
+    proc.on('error', (err) => {
+      reject(err);
+    });
+
+    proc.on('close', async (code) => {
+      if (code !== 0) {
+        try {
+          const res = await fetch(`${API_BASE}/internal/runs/${run_id}/callback`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${WORKER_SECRET}`,
+            },
+            body: JSON.stringify({
+              event: 'failed',
+              error: stderr || `Container exited with code ${code}`,
+              passed: is_safeguard ? false : undefined,
+            }),
+          });
+          if (!res.ok) console.error('Callback failed:', await res.text());
+        } catch (e) {
+          console.error('Callback error:', e);
+        }
       }
-    }
+      resolve();
+    });
   });
 }
 
 runsQueue.process(async (job) => {
   const payload = job.data as RunJobPayload;
-  await Run.findByIdAndUpdate(payload.run_id, { status: 'running' });
+  await Run.findByIdAndUpdate(payload.run_id, {
+    status: 'running',
+    workflow_state: payload.is_safeguard ? 'test_running' : 'training_running',
+  });
   await runDockerJob(payload);
 });
 

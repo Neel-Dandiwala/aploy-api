@@ -9,6 +9,7 @@ import { DatasetVersion } from '../../models/DatasetVersion';
 import { enqueueRun, getQueueConnection } from '../../queue';
 import { canAutoRecover, getRecoveryResult } from '../../services/errorRecovery';
 import { generateFix } from '../../services/aiGenerator';
+import { validateTrainingScript } from '../../services/scriptValidation';
 
 const WORKER_SECRET = process.env.WORKER_SECRET || process.env.SESSION_SECRET || 'dev-worker-secret';
 const API_BASE = (process.env.API_URL || 'http://localhost:4000').replace(/\/$/, '');
@@ -49,7 +50,18 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     }
 
     const { id } = request.params;
-    const body = request.body || {};
+    const body = (request.body || {}) as {
+      event?: 'progress' | 'checkpoint' | 'succeeded' | 'failed';
+      step?: number;
+      metrics?: object;
+      log_snippet?: string;
+      checkpoint_url?: string;
+      last_checkpoint_url?: string;
+      final_metrics?: object;
+      model_artifact_url?: string;
+      error?: string;
+      passed?: boolean;
+    };
 
     if (!isValidObjectId(id)) return reply.code(404).send({ error: 'Not found' });
 
@@ -61,6 +73,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
 
     if (event === 'progress') {
       updates.status = 'running';
+      updates.workflow_state = (run as { type?: string }).type === 'safeguard' ? 'test_running' : 'training_running';
       updates.current_step = body.step;
       updates.metrics = body.metrics;
       if (body.log_snippet) {
@@ -78,6 +91,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       updates.checkpoints = checkpoints;
     } else if (event === 'succeeded') {
       updates.status = 'succeeded';
+      updates.workflow_state = (run as { type?: string }).type === 'safeguard' ? 'test_passed' : 'training_completed';
       updates.metrics = body.final_metrics;
       updates.duration_sec = body.step;
       if (body.model_artifact_url) {
@@ -139,13 +153,33 @@ export async function register(fastify: FastifyInstance): Promise<void> {
               logs: (run as { log_tail?: string[] }).log_tail || [],
             });
 
+            const fixValidation = validateTrainingScript({
+              code: fix.code,
+              config: fix.config,
+            });
+            if (!fixValidation.passed) {
+              updates.status = 'failed';
+              updates.workflow_state = r.type === 'safeguard' ? 'test_failed' : 'training_failed';
+              updates.metrics = {
+                ...(r.metrics as object),
+                error: errorStr,
+                escalation: 'Auto-fix generated invalid script; manual review required',
+                validation: fixValidation,
+              };
+              await Run.findByIdAndUpdate(id, { $set: updates });
+              return reply.send({ ok: true });
+            }
+
             const newScript = await ScriptVersion.create({
               orgId: run.orgId,
               projectId: r.projectId,
               version: sc.version + 1,
+              source: 'auto_fix',
+              parentVersionId: String(r.scriptVersionId),
               code: fix.code,
               config: fix.config,
               change_summary: fix.change_summary,
+              validation: fixValidation,
             });
 
             const attempts = (r.attempts ?? []).slice();
@@ -160,6 +194,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
             await Run.findByIdAndUpdate(id, {
               $set: {
                 status: 'queued',
+                workflow_state: 'repair_retry_queued',
                 scriptVersionId: String(newScript._id),
                 auto_fix_attempts: attemptCount,
                 last_error_signature: errorSig,
@@ -178,6 +213,7 @@ export async function register(fastify: FastifyInstance): Promise<void> {
                     run_id: id,
                     project_id: String(r.projectId),
                     script_version_id: String(newScript._id),
+                    script_code: fix.code,
                     base_model: (project as { base_model?: string })?.base_model || 'mistralai/Mistral-7B-v0.2',
                     objective: (project as { objective?: string })?.objective || 'sft',
                     dataset: {
@@ -196,25 +232,30 @@ export async function register(fastify: FastifyInstance): Promise<void> {
               } catch (err) {
                 fastify.log.warn(err, 'Auto-fix re-enqueue failed');
                 updates.status = 'failed';
+                updates.workflow_state = r.type === 'safeguard' ? 'test_failed' : 'training_failed';
                 updates.metrics = { ...(r.metrics as object), error: errorStr };
                 attempts[attempts.length - 1]!.outcome = 'enqueue_failed';
-                await Run.findByIdAndUpdate(id, { $set: { status: 'failed', attempts } });
+                await Run.findByIdAndUpdate(id, { $set: { status: 'failed', workflow_state: updates.workflow_state, attempts } });
               }
             } else {
               updates.status = 'failed';
+              updates.workflow_state = r.type === 'safeguard' ? 'test_failed' : 'training_failed';
               attempts[attempts.length - 1]!.outcome = 'queue_unavailable';
-              await Run.findByIdAndUpdate(id, { $set: { status: 'failed', attempts } });
+              await Run.findByIdAndUpdate(id, { $set: { status: 'failed', workflow_state: updates.workflow_state, attempts } });
             }
           } else {
             updates.status = 'failed';
+            updates.workflow_state = r.type === 'safeguard' ? 'test_failed' : 'training_failed';
             updates.metrics = { ...(r.metrics as object), error: errorStr };
           }
         } else {
           updates.status = 'failed';
+          updates.workflow_state = r.type === 'safeguard' ? 'test_failed' : 'training_failed';
           updates.metrics = { ...(r.metrics as object), error: errorStr, escalation: recovery.escalationMessage };
         }
       } else {
         updates.status = 'failed';
+        updates.workflow_state = r.type === 'safeguard' ? 'test_failed' : 'training_failed';
         updates.metrics = { ...(r.metrics as object), error: errorStr };
         if (shouldRetry === false && autoFixEnabled) {
           const recovery = getRecoveryResult(recoveryCtx, autoFixEnabled);

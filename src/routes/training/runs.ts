@@ -4,7 +4,10 @@ import { Run } from '../../models/Run';
 import { Project } from '../../models/Project';
 import { Dataset } from '../../models/Dataset';
 import { DatasetVersion } from '../../models/DatasetVersion';
+import { ScriptVersion } from '../../models/ScriptVersion';
+import { ProjectDataset } from '../../models/ProjectDataset';
 import { enqueueRun, getQueueConnection } from '../../queue';
+import { validateTrainingScript } from '../../services/scriptValidation';
 
 export async function register(fastify: FastifyInstance): Promise<void> {
   fastify.post('/', async (request, reply) => {
@@ -33,15 +36,79 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     if (!orgId || !userId) {
       return reply.code(400).send({ error: 'No workspace; ensure user has default org' });
     }
+
+    if (
+      !isValidObjectId(String(project_id || '')) ||
+      !isValidObjectId(String(dataset_version_id || ''))
+    ) {
+      return reply.code(400).send({ error: 'project_id and dataset_version_id are required and must be valid IDs' });
+    }
+
+    const project = await Project.findOne({ _id: String(project_id), orgId }).lean();
+    if (!project) return reply.code(404).send({ error: 'Project not found' });
+
+    const datasetVersion = await DatasetVersion.findById(String(dataset_version_id)).lean();
+    if (!datasetVersion || (datasetVersion as { status?: string }).status !== 'ready') {
+      return reply.code(400).send({ error: 'Dataset version not found or not ready' });
+    }
+
+    const dataset = await Dataset.findById((datasetVersion as { datasetId?: unknown }).datasetId).lean();
+    if (!dataset) return reply.code(404).send({ error: 'Dataset not found for dataset version' });
+
+    const datasetLinked = await ProjectDataset.findOne({
+      projectId: String(project_id),
+      datasetId: String((dataset as { _id: unknown })._id),
+      orgId,
+    }).lean();
+    if (!datasetLinked) {
+      return reply.code(400).send({ error: 'Dataset is not linked to this project' });
+    }
+
+    let script = null as null | { _id: unknown; code: string; config?: object };
+    if (script_version_id) {
+      if (!isValidObjectId(String(script_version_id))) {
+        return reply.code(400).send({ error: 'script_version_id must be a valid ID when provided' });
+      }
+      script = await ScriptVersion.findOne({
+        _id: String(script_version_id),
+        projectId: String(project_id),
+        orgId,
+      }).lean() as { _id: unknown; code: string; config?: object } | null;
+    } else {
+      script = await ScriptVersion.findOne({
+        projectId: String(project_id),
+        orgId,
+      }).sort({ version: -1 }).lean() as { _id: unknown; code: string; config?: object } | null;
+    }
+    if (!script) return reply.code(400).send({ error: 'No script version available for this project' });
+
+    const effectiveConfig = ((config as object) || script.config || { epochs: 3, lora_rank: 16 }) as Record<string, unknown>;
+    const datasetSchemaRef = (dataset as { schema_ref?: string }).schema_ref;
+    const validation = validateTrainingScript({
+      code: script.code,
+      config: effectiveConfig,
+      datasetSchemaRef,
+    });
+    if (!validation.passed) {
+      return reply.code(422).send({
+        error: 'Validation failed',
+        stage: 'validation_failed',
+        script_version_id: String(script._id),
+        validation,
+      });
+    }
+
     const run = await Run.create({
       orgId,
       projectId: String(project_id || ''),
-      scriptVersionId: script_version_id ? String(script_version_id) : undefined,
+      scriptVersionId: String(script._id),
       datasetVersionId: String(dataset_version_id || ''),
       type: 'training',
-      config: (config as object) || { epochs: 3, lora_rank: 16 },
+      config: effectiveConfig,
       compute: (compute as object) || { mode: 'auto' },
       status: 'queued',
+      workflow_state: 'validation_passed',
+      validation,
       estimated_cost_usd: 14.5,
       estimated_duration_sec: 7200,
     });
@@ -50,22 +117,23 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     const connected = await getQueueConnection();
     if (connected) {
       try {
-        const project = await Project.findOne({ _id: project_id, orgId }).lean();
-        const dv = await DatasetVersion.findById(dataset_version_id).lean();
-        const dataset = dv ? await Dataset.findById((dv as { datasetId: unknown }).datasetId).lean() : null;
+        const p = project as { base_model?: string; objective?: string };
+        const dv = datasetVersion as { row_count?: number };
+        const ds = dataset as { source?: object; schema_ref?: string };
         const runPayload = {
           run_id: String(run._id),
           project_id: String(project_id),
-          script_version_id: script_version_id ? String(script_version_id) : undefined,
-          base_model: (project as { base_model?: string })?.base_model || 'mistralai/Mistral-7B-v0.2',
-          objective: (project as { objective?: string })?.objective || 'sft',
+          script_version_id: String(script._id),
+          script_code: script.code,
+          base_model: p?.base_model || 'mistralai/Mistral-7B-v0.2',
+          objective: p?.objective || 'sft',
           dataset: {
             version_id: String(dataset_version_id),
-            source: (dataset as { source?: object })?.source || { type: 'upload' },
-            schema_ref: (dataset as { schema_ref?: string })?.schema_ref || 'chat',
-            row_count: (dv as { row_count?: number })?.row_count,
+            source: ds?.source || { type: 'upload' },
+            schema_ref: ds?.schema_ref || 'chat',
+            row_count: dv?.row_count,
           },
-          config: (config as object) || { epochs: 3, lora_rank: 16 },
+          config: effectiveConfig,
           compute: (compute as object) || { mode: 'auto' },
           callback_url: `${apiBase}/internal/runs/${run._id}/callback`,
           is_safeguard: false,
@@ -85,6 +153,8 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       config: run.config,
       compute: run.compute,
       status: run.status,
+      workflow_state: run.workflow_state || 'validation_passed',
+      validation,
       estimated_cost_usd: run.estimated_cost_usd,
       estimated_duration_sec: run.estimated_duration_sec,
       created_at: (run as unknown as { createdAt: Date }).createdAt?.toISOString?.() || new Date().toISOString(),
@@ -111,7 +181,18 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     const list = await Run.find(filter).sort({ createdAt: -1 }).lean();
     return reply.send({
       runs: list.map((r) => {
-        const doc = r as { _id: unknown; projectId: string; type?: string; status: string; test_passed?: boolean; duration_sec?: number; cost_usd?: number; createdAt?: Date };
+        const doc = r as {
+          _id: unknown;
+          projectId: string;
+          type?: string;
+          status: string;
+          test_passed?: boolean;
+          duration_sec?: number;
+          cost_usd?: number;
+          workflow_state?: string;
+          validation?: object;
+          createdAt?: Date;
+        };
         const isGreen = doc.type === 'safeguard' ? doc.test_passed === true : doc.status === 'succeeded';
         const isRed = doc.status === 'failed' || (doc.type === 'safeguard' && doc.test_passed === false);
         return {
@@ -122,6 +203,8 @@ export async function register(fastify: FastifyInstance): Promise<void> {
           status: doc.status,
           test_passed: doc.test_passed,
           status_color: isGreen ? 'green' : isRed ? 'red' : 'gray',
+          workflow_state: doc.workflow_state || doc.status,
+          validation: doc.validation || null,
           duration_sec: doc.duration_sec,
           cost_usd: doc.cost_usd,
           created_at: doc.createdAt?.toISOString?.() || new Date().toISOString(),
@@ -157,7 +240,25 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     if (!orgId || !isValidObjectId(id)) return reply.code(404).send({ error: 'Not found' });
     const run = await Run.findOne({ _id: id, orgId }).lean();
     if (!run) return reply.code(404).send({ error: 'Not found' });
-    const r = run as { _id: unknown; projectId: string; scriptVersionId?: string; datasetVersionId?: string; type?: string; test_passed?: boolean; status: string; config?: object; metrics?: object; checkpoints?: unknown[]; duration_sec?: number; cost_usd?: number; log_tail?: string[]; attempts?: unknown[]; createdAt?: Date };
+    const r = run as {
+      _id: unknown;
+      projectId: string;
+      scriptVersionId?: string;
+      datasetVersionId?: string;
+      type?: string;
+      test_passed?: boolean;
+      status: string;
+      workflow_state?: string;
+      validation?: object;
+      config?: object;
+      metrics?: object;
+      checkpoints?: unknown[];
+      duration_sec?: number;
+      cost_usd?: number;
+      log_tail?: string[];
+      attempts?: unknown[];
+      createdAt?: Date;
+    };
     const isGreen = r.type === 'safeguard' ? r.test_passed === true : r.status === 'succeeded';
     const isRed = r.status === 'failed' || (r.type === 'safeguard' && r.test_passed === false);
     return reply.send({
@@ -169,6 +270,8 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       test_passed: r.test_passed,
       status: r.status,
       status_color: isGreen ? 'green' : isRed ? 'red' : 'gray',
+      workflow_state: r.workflow_state || r.status,
+      validation: r.validation || null,
       config: r.config || {},
       metrics: r.metrics || {},
       checkpoints: r.checkpoints || [],

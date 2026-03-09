@@ -6,7 +6,6 @@ import { Project } from '../../models/Project';
 import { Chat } from '../../models/Chat';
 import { ChatMessage } from '../../models/ChatMessage';
 import { ProjectDataset } from '../../models/ProjectDataset';
-import type { ObjectId } from 'mongoose';
 
 const API_BASE = process.env.API_URL || 'http://localhost:4000';
 
@@ -152,9 +151,9 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     const project = await Project.findOne({ _id: id, orgId }).lean();
     if (!project) return reply.code(404).send({ error: 'Not found' });
 
-    const p = project as { _id: ObjectId; name: string; description?: string; base_model: string; objective: string };
+    const p = project as { _id: unknown; name: string; description?: string; base_model: string; objective: string };
 
-    let chat: { _id: ObjectId; title?: string; createdAt?: Date };
+    let chat: { _id: unknown; title?: string; createdAt?: Date };
     if (chat_id && isValidObjectId(chat_id)) {
       const existing = await Chat.findOne({ _id: chat_id, projectId: id, orgId });
       if (!existing) return reply.code(404).send({ error: 'Chat not found' });
@@ -248,6 +247,8 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
                   learning_rate: config.learning_rate ?? 5e-5,
                 },
                 dataset_version_id: args.dataset_version_id || 'dsv_1',
+                source: 'ai_chat',
+                change_summary: 'Generated from project chat assistant',
               },
               { headers: { cookie: cookie || '', 'Content-Type': 'application/json' }, validateStatus: () => true }
             );

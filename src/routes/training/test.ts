@@ -5,7 +5,9 @@ import { ScriptVersion } from '../../models/ScriptVersion';
 import { DatasetVersion } from '../../models/DatasetVersion';
 import { Dataset } from '../../models/Dataset';
 import { Run } from '../../models/Run';
+import { ProjectDataset } from '../../models/ProjectDataset';
 import { enqueueRun, getQueueConnection } from '../../queue';
+import { validateTrainingScript } from '../../services/scriptValidation';
 
 /**
  * Safeguard test endpoint. Runs a 1-step dry run before real training.
@@ -51,6 +53,32 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       return reply.code(400).send({ error: 'Dataset version not found or not ready' });
     }
 
+    const dataset = await Dataset.findById((datasetVersion as { datasetId?: unknown }).datasetId).lean();
+    if (!dataset) return reply.code(404).send({ error: 'Dataset not found' });
+
+    const linked = await ProjectDataset.findOne({
+      projectId: project_id,
+      datasetId: String((dataset as { _id: unknown })._id),
+      orgId,
+    }).lean();
+    if (!linked) return reply.code(400).send({ error: 'Dataset is not linked to this project' });
+
+    const sc = script as { _id: unknown; code: string; config?: object };
+    const effectiveConfig = ((config as object) || sc.config || { epochs: 1, lora_rank: 8, batch_size: 2 }) as Record<string, unknown>;
+    const validation = validateTrainingScript({
+      code: sc.code,
+      config: effectiveConfig,
+      datasetSchemaRef: (dataset as { schema_ref?: string }).schema_ref,
+    });
+    if (!validation.passed) {
+      return reply.code(422).send({
+        error: 'Validation failed',
+        stage: 'validation_failed',
+        script_version_id,
+        validation,
+      });
+    }
+
     const run = await Run.create({
       orgId,
       projectId: project_id,
@@ -58,7 +86,9 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       datasetVersionId: dataset_version_id,
       type: 'safeguard',
       status: 'queued',
-      config: config || { epochs: 1, lora_rank: 8, batch_size: 2 },
+      workflow_state: 'validation_passed',
+      validation,
+      config: effectiveConfig,
       compute: { mode: 'auto' },
     });
 
@@ -67,21 +97,22 @@ export async function register(fastify: FastifyInstance): Promise<void> {
     if (connected) {
       try {
         const p = project as { base_model?: string; objective?: string };
-        const dv = datasetVersion as { datasetId?: unknown; row_count?: number; sourceSnapshot?: object };
-        const dataset = dv?.datasetId ? await Dataset.findById(dv.datasetId).lean() : null;
+        const dv = datasetVersion as { row_count?: number; sourceSnapshot?: object };
+        const ds = dataset as { source?: object; schema_ref?: string };
         await enqueueRun({
           run_id: String(run._id),
           project_id,
           script_version_id,
+          script_code: sc.code,
           base_model: p?.base_model || 'mistralai/Mistral-7B-v0.2',
           objective: p?.objective || 'sft',
           dataset: {
             version_id: dataset_version_id,
-            source: (dataset as { source?: object })?.source || dv?.sourceSnapshot || { type: 'upload' },
-            schema_ref: (dataset as { schema_ref?: string })?.schema_ref || 'chat',
+            source: ds?.source || dv?.sourceSnapshot || { type: 'upload' },
+            schema_ref: ds?.schema_ref || 'chat',
             row_count: dv?.row_count,
           },
-          config: config || { epochs: 1, lora_rank: 8, batch_size: 2 },
+          config: effectiveConfig,
           compute: { mode: 'auto' },
           callback_url: `${apiBase}/internal/runs/${run._id}/callback`,
           is_safeguard: true,
@@ -120,6 +151,8 @@ export async function register(fastify: FastifyInstance): Promise<void> {
       id: String(run._id),
       type: 'safeguard',
       status: 'queued',
+      workflow_state: 'validation_passed',
+      validation,
       test_passed: null,
       created_at: (run as unknown as { createdAt: Date }).createdAt?.toISOString?.() || new Date().toISOString(),
     });
